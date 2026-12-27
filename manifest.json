@@ -1,0 +1,13 @@
+{
+  "name": "AniWorld TV",
+  "version": "1.0.0",
+  "providers": [
+    {
+      "id": "aniworld-tv",
+      "name": "AniWorld (DE)",
+      "filename": "providers/aniworld.js",
+      "supportedTypes": ["tv"],
+      "enabled": true
+    }
+  ]
+}
