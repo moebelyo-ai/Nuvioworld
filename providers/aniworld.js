@@ -1,5 +1,5 @@
 // providers/aniworld.js
-// TV-kompatibles Nuvio-Plugin (Direkt-Slug + /animes Fallback, VOE & Vidoza)
+// Robuster Parser + automatischer Fallback-Debug bei 0 Streams
 
 const BASE_URL = "https://aniworld.to";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -10,10 +10,19 @@ const LANG_MAP = {
   "3": "GerSub"
 };
 
+function debugEntry(msg) {
+  return [{
+    name: "DEBUG: " + String(msg),
+    title: String(msg),
+    url: "https://example.com/debug.m3u8",
+    quality: "INFO"
+  }];
+}
+
 function fetchText(url, options) {
   var opts = Object.assign({ headers: { "User-Agent": UA } }, options || {});
   return fetch(url, opts).then(function (res) {
-    if (!res.ok) throw new Error("HTTP " + res.status);
+    if (!res.ok) throw new Error("HTTP " + res.status + " bei " + url.slice(0, 45));
     return res.text();
   });
 }
@@ -63,7 +72,7 @@ function getEpisodeHtml(title, season, episode) {
   return fetch(directUrl, { headers: { "User-Agent": UA } }).then(function (res) {
     if (res.ok) return res.text();
     return findSlugFromList(title).then(function (slugPath) {
-      if (!slugPath) return null;
+      if (!slugPath) throw new Error("Kein Slug fuer: " + title + " (Direct HTTP " + res.status + ")");
       return fetchText(BASE_URL + slugPath + "/staffel-" + season + "/episode-" + episode);
     });
   });
@@ -151,35 +160,48 @@ function getStreams(tmdbId, mediaType, season, episode) {
 
   return getTitle(tmdbId)
     .then(function (title) {
-      if (!title) return null;
-      return getEpisodeHtml(title, season, episode);
+      if (!title) throw new Error("Kein Titel fuer ID " + tmdbId);
+      return getEpisodeHtml(title, season, episode).then(function (html) {
+        return { title: title, html: html };
+      });
     })
-    .then(function (html) {
-      if (!html) return [];
-
-      var regex = /data-lang-key="(\d+)"[^>]*data-link-target="(\/redirect\/\d+)"[\s\S]*?<h4>([^<]+)<\/h4>/gi;
+    .then(function (ctx) {
+      var html = ctx.html || "";
+      var blocks = html.split(/<li\b/i);
+      var foundHosters = [];
       var tasks = [];
-      var match;
 
-      while ((match = regex.exec(html)) !== null) {
-        var lang = LANG_MAP[match[1]] || "DE";
-        var redirectPath = match[2];
-        var hoster = match[3].trim();
+      for (var i = 1; i < blocks.length; i++) {
+        var block = blocks[i];
+        var redirMatch = block.match(/data-link-target="(\/redirect\/\d+)"/i) ||
+                         block.match(/href="(\/redirect\/\d+)"/i);
+        if (!redirMatch) continue;
+
+        var langMatch = block.match(/data-lang-key="(\d+)"/i);
+        var hosterMatch = block.match(/<h4>([^<]+)<\/h4>/i);
+        var lang = langMatch ? (LANG_MAP[langMatch[1]] || "DE") : "DE";
+        var hoster = hosterMatch ? hosterMatch[1].trim() : "Unknown";
+        foundHosters.push(hoster);
 
         if (hoster.toLowerCase().indexOf("voe") !== -1 || hoster.toLowerCase().indexOf("vidoza") !== -1) {
-          tasks.push(resolveHoster(redirectPath, hoster, lang));
+          tasks.push(resolveHoster(redirMatch[1], hoster, lang));
         }
       }
 
-      return Promise.all(tasks);
-    })
-    .then(function (streams) {
-      if (!Array.isArray(streams)) return [];
-      return streams.filter(function (s) { return s !== null; });
+      if (tasks.length === 0) {
+        return debugEntry(ctx.title + " | HTML:" + html.length + " | Hoster:" + (foundHosters.join(",") || "keine"));
+      }
+
+      return Promise.all(tasks).then(function (streams) {
+        var valid = streams.filter(function (s) { return s !== null; });
+        if (valid.length === 0) {
+          return debugEntry(ctx.title + " | " + tasks.length + " VOE/Vidoza gefunden, aber Extraktion leer");
+        }
+        return valid;
+      });
     })
     .catch(function (err) {
-      console.error("[AniWorld] Error:", err && err.message ? err.message : err);
-      return [];
+      return debugEntry("ERR: " + (err && err.message ? err.message : String(err)));
     });
 }
 
