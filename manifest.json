@@ -1,14 +1,26 @@
 {
   "name": "AniWorld TV",
-  "version": "1.0.0",
+  "version": "1.1.0",
+  "description": "Custom Nuvio Repository für AniWorld & BurningSeries",
   "scrapers": [
     {
-      "id": "aniworld-tv",
+      "id": "aniworld-de",
       "name": "AniWorld (DE)",
-      "description": "Deutsche Anime-Streams von AniWorld",
-      "version": "1.0.0",
-      "filename": "providers/aniworld.js",
+      "description": "AniWorld.to Provider (VOE & Vidoza, GerDub/GerSub)",
+      "version": "1.1.0",
+      "author": "Custom",
       "supportedTypes": ["tv", "series"],
+      "filename": "providers/aniworld.js",
+      "enabled": true
+    },
+    {
+      "id": "burningseries-de",
+      "name": "BurningSeries (DE)",
+      "description": "Backup-Provider für burningseries.ac (VOE & Vidoza)",
+      "version": "1.0.0",
+      "author": "Custom",
+      "supportedTypes": ["tv", "series"],
+      "filename": "providers/burningseries.js",
       "enabled": true
     }
   ]
