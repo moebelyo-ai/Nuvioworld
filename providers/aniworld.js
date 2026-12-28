@@ -1,14 +1,8 @@
 // providers/aniworld.js
-// Ziel-URL & VOE/Vidoza Extraktor mit Detail-Diagnose bei Fehler
+// TV-kompatibles Nuvio-Plugin (AniWorld /r?t=... + aktueller VOE-Decoder)
 
 const BASE_URL = "https://aniworld.to";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
-
-const LANG_MAP = {
-  "1": "GerDub",
-  "2": "EngSub",
-  "3": "GerSub"
-};
 
 function debugEntry(msg) {
   return [{
@@ -17,6 +11,26 @@ function debugEntry(msg) {
     url: "https://example.com/debug.m3u8",
     quality: "INFO"
   }];
+}
+
+function b64Decode(str) {
+  if (typeof atob === "function") return atob(str);
+  var chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";
+  var output = "";
+  str = String(str).replace(/[^A-Za-z0-9+/=]/g, "");
+  for (var i = 0; i < str.length; ) {
+    var enc1 = chars.indexOf(str.charAt(i++));
+    var enc2 = chars.indexOf(str.charAt(i++));
+    var enc3 = chars.indexOf(str.charAt(i++));
+    var enc4 = chars.indexOf(str.charAt(i++));
+    var chr1 = (enc1 << 2) | (enc2 >> 4);
+    var chr2 = ((enc2 & 15) << 4) | (enc3 >> 2);
+    var chr3 = ((enc3 & 3) << 6) | enc4;
+    output += String.fromCharCode(chr1);
+    if (enc3 !== 64 && enc3 !== -1) output += String.fromCharCode(chr2);
+    if (enc4 !== 64 && enc4 !== -1) output += String.fromCharCode(chr3);
+  }
+  return output;
 }
 
 function fetchText(url, options) {
@@ -64,18 +78,82 @@ function getTitle(id) {
     });
 }
 
+function findSlugFromList(title) {
+  var target = title.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return fetchText(BASE_URL + "/animes").then(function (html) {
+    var regex = /<a[^>]+href="(\/anime\/stream\/[^"]+)"[^>]*>([^<]+)<\/a>/gi;
+    var match;
+    var fallback = null;
+    while ((match = regex.exec(html)) !== null) {
+      var path = match[1];
+      var nameClean = match[2].toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (nameClean === target) return path;
+      if (!fallback && (nameClean.indexOf(target) !== -1 || target.indexOf(nameClean) !== -1)) {
+        fallback = path;
+      }
+    }
+    return fallback;
+  });
+}
+
 function getEpisodeHtml(title, season, episode) {
   var directUrl = BASE_URL + "/anime/stream/" + slugify(title) + "/staffel-" + season + "/episode-" + episode;
-  return fetchText(directUrl);
+  return fetch(directUrl, { headers: { "User-Agent": UA } }).then(function (res) {
+    if (res.ok) return res.text();
+    return findSlugFromList(title).then(function (slugPath) {
+      if (!slugPath) throw new Error("Kein Slug fuer: " + title);
+      return fetchText(BASE_URL + slugPath + "/staffel-" + season + "/episode-" + episode);
+    });
+  });
+}
+
+function decodeVoePayload(encoded) {
+  try {
+    // 1. ROT13
+    var s = encoded.replace(/[a-zA-Z]/g, function (c) {
+      var base = c <= "Z" ? 65 : 97;
+      return String.fromCharCode(((c.charCodeAt(0) - base + 13) % 26) + base);
+    });
+    // 2. Platzhalter entfernen
+    var junk = ["@$", "^^", "~@", "%?", "*~", "!!", "#&"];
+    for (var i = 0; i < junk.length; i++) {
+      s = s.split(junk[i]).join("");
+    }
+    // 3. Base64 -> Shift -3 -> Reverse -> Base64
+    s = b64Decode(s);
+    var shifted = "";
+    for (var j = 0; j < s.length; j++) {
+      shifted += String.fromCharCode(s.charCodeAt(j) - 3);
+    }
+    var rev = shifted.split("").reverse().join("");
+    var obj = JSON.parse(b64Decode(rev));
+    return obj.source || obj.hls || obj.direct_access_url || null;
+  } catch (e) {
+    return null;
+  }
 }
 
 function extractVoeUrl(html) {
+  // Neues VOE-Format: <script type="application/json">["..."]</script>
+  var jsonScripts = html.match(/<script[^>]*type=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/gi) || [];
+  for (var i = 0; i < jsonScripts.length; i++) {
+    var inner = jsonScripts[i].replace(/<script[^>]*>|<\/script>/gi, "").trim();
+    try {
+      var arr = JSON.parse(inner);
+      if (Array.isArray(arr) && typeof arr[0] === "string" && arr[0].length > 20) {
+        var decoded = decodeVoePayload(arr[0]);
+        if (decoded && decoded.indexOf("http") === 0) return decoded;
+      }
+    } catch (e) {}
+  }
+
+  // Klassisches VOE-Format als Fallback
   var hlsMatch = html.match(/['"]hls['"]\s*:\s*['"]([^'"]+)['"]/i) ||
                  html.match(/(https?:\/\/[^\s'"]+\.m3u8[^\s'"]*)/i);
   if (hlsMatch && hlsMatch[1]) {
     var url = hlsMatch[1];
-    if (url.indexOf("http") !== 0 && typeof atob === "function") {
-      try { url = atob(url); } catch (e) {}
+    if (url.indexOf("http") !== 0) {
+      try { url = b64Decode(url); } catch (e) {}
     }
     if (url.indexOf("http") === 0) return url;
   }
@@ -86,6 +164,13 @@ function extractVidozaUrl(html) {
   var mp4Match = html.match(/src:\s*["'](https?:\/\/[^"']+\.mp4[^"']*)["']/i) ||
                  html.match(/<source[^>]+src=["'](https?:\/\/[^"']+\.mp4[^"']*)["']/i);
   return mp4Match ? mp4Match[1] : null;
+}
+
+function detectLang(text, fallback) {
+  if (/german\.subbed|gersub|untertitel/i.test(text)) return "GerSub";
+  if (/english\.subbed|engsub/i.test(text)) return "EngSub";
+  if (/german|gerdub|deutsch|synchron/i.test(text)) return "GerDub";
+  return fallback || "DE";
 }
 
 function followRedirects(url, referer, depth) {
@@ -110,12 +195,15 @@ function resolvePlayUrl(playUrl, hosterName, langLabel) {
     .then(function (resObj) {
       var html = resObj.html || "";
       var finalUrl = resObj.url || fullUrl;
+      var titleMatch = html.match(/<title>([^<]+)<\/title>/i);
+      var pageTitle = titleMatch ? titleMatch[1] : "";
+      var finalLang = detectLang(pageTitle, langLabel);
 
       var voeUrl = extractVoeUrl(html);
       if (voeUrl) {
         return {
-          name: "AniWorld - VOE [" + langLabel + "]",
-          title: "VOE [" + langLabel + "]",
+          name: "AniWorld - VOE [" + finalLang + "]",
+          title: "VOE [" + finalLang + "]",
           url: voeUrl,
           quality: "HD",
           headers: { "User-Agent": UA, "Referer": finalUrl }
@@ -125,21 +213,17 @@ function resolvePlayUrl(playUrl, hosterName, langLabel) {
       var vidUrl = extractVidozaUrl(html);
       if (vidUrl) {
         return {
-          name: "AniWorld - Vidoza [" + langLabel + "]",
-          title: "Vidoza [" + langLabel + "]",
+          name: "AniWorld - Vidoza [" + finalLang + "]",
+          title: "Vidoza [" + finalLang + "]",
           url: vidUrl,
           quality: "HD",
           headers: { "User-Agent": UA, "Referer": finalUrl }
         };
       }
 
-      var titleMatch = html.match(/<title>([^<]+)<\/title>/i);
-      var pageTitle = titleMatch ? titleMatch[1].trim() : "kein Titel";
-      return {
-        err: hosterName + " -> HTTP " + resObj.status + " | URL: " + finalUrl.slice(0, 45) + " | Title: " + pageTitle + " | Len:" + html.length
-      };
+      return null;
     })
-    .catch(function (e) { return { err: hosterName + " ERR: " + e.message }; });
+    .catch(function () { return null; });
 }
 
 function getStreams(tmdbId, mediaType, season, episode) {
@@ -149,13 +233,11 @@ function getStreams(tmdbId, mediaType, season, episode) {
 
   return getTitle(tmdbId)
     .then(function (title) {
-      if (!title) throw new Error("Kein Titel fuer ID " + tmdbId);
-      return getEpisodeHtml(title, season, episode).then(function (html) {
-        return { title: title, html: html };
-      });
+      if (!title) return null;
+      return getEpisodeHtml(title, season, episode);
     })
-    .then(function (ctx) {
-      var html = ctx.html || "";
+    .then(function (html) {
+      if (!html) return [];
       var btnRegex = /<button[^>]*data-play-url=["']([^"']+)["'][^>]*>([\s\S]*?)<\/button>/gi;
       var items = [];
       var seen = {};
@@ -169,39 +251,24 @@ function getStreams(tmdbId, mediaType, season, episode) {
         if (seen[playUrl]) continue;
         seen[playUrl] = true;
 
-        var lang = "DE";
-        if (/gerdub|deutsch|synchron/i.test(fullTag + " " + innerText)) lang = "GerDub";
-        else if (/gersub|untertitel/i.test(fullTag + " " + innerText)) lang = "GerSub";
-        else if (/engsub|englisch/i.test(fullTag + " " + innerText)) lang = "EngSub";
-
+        var lang = detectLang(fullTag + " " + innerText, "DE");
         items.push({ playUrl: playUrl, hoster: innerText || "Hoster", lang: lang });
       }
-
-      if (items.length === 0) return debugEntry("0 Buttons fuer " + ctx.title);
 
       var filtered = items.filter(function (it) {
         return /voe|vidoza|videzz/i.test(it.hoster);
       });
-      var toResolve = (filtered.length > 0 ? filtered : items).slice(0, 3);
+      var toResolve = (filtered.length > 0 ? filtered : items).slice(0, 6);
 
       return Promise.all(toResolve.map(function (it) {
         return resolvePlayUrl(it.playUrl, it.hoster, it.lang);
       })).then(function (results) {
-        var valid = results.filter(function (s) { return s && s.url; });
-        if (valid.length > 0) return valid;
-
-        return results.map(function (r) {
-          return {
-            name: "DEBUG: " + (r && r.err ? r.err : "leer"),
-            title: "DEBUG",
-            url: "https://example.com/debug.m3u8",
-            quality: "INFO"
-          };
-        });
+        return results.filter(function (s) { return s !== null; });
       });
     })
     .catch(function (err) {
-      return debugEntry("ERR: " + (err && err.message ? err.message : String(err)));
+      console.error("[AniWorld] Error:", err && err.message ? err.message : err);
+      return [];
     });
 }
 
