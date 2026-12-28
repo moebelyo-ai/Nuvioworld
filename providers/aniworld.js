@@ -233,4 +233,9 @@ function getStreams(tmdbId, mediaType, season, episode) {
         return valid;
       });
     })
-    .catch(function (
+    .catch(function (err) {
+      return debugEntry("ERR: " + (err && err.message ? err.message : String(err)));
+    });
+}
+
+module.exports = { getStreams: getStreams };
