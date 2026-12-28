@@ -8,7 +8,7 @@
       "description": "Deutsche Anime-Streams von AniWorld",
       "version": "1.0.0",
       "filename": "providers/aniworld.js",
-      "supportedTypes": ["tv"],
+      "supportedTypes": ["tv", "series"],
       "enabled": true
     }
   ]
