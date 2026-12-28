@@ -1,5 +1,5 @@
 // providers/aniworld.js
-// Robuster Parser + automatischer Fallback-Debug bei 0 Streams
+// TV-kompatibles Nuvio-Plugin (JSON-Meta statt TMDB-HTML, Direkt-Slug + /animes Fallback)
 
 const BASE_URL = "https://aniworld.to";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -42,10 +42,28 @@ function getTitle(id) {
       .then(function (res) { return res.json(); })
       .then(function (data) { return data && data.meta ? data.meta.name : null; });
   }
-  return fetchText("https://www.themoviedb.org/tv/" + idStr + "?language=en-US")
-    .then(function (html) {
-      var match = html.match(/<meta\s+property="og:title"\s+content="([^"]+)"/i);
-      return match ? match[1].trim() : null;
+
+  return fetch("https://94c8cb9f702d-tmdb-addon.baby-beamup.club/meta/series/tmdb:" + idStr + ".json")
+    .then(function (res) {
+      if (!res.ok) throw new Error("TMDB-Addon HTTP " + res.status);
+      return res.json();
+    })
+    .then(function (data) {
+      if (data && data.meta && data.meta.name) return data.meta.name;
+      throw new Error("Kein Name im TMDB-Addon");
+    })
+    .catch(function () {
+      return fetch("https://api.ani.zip/mappings?themoviedb_id=" + idStr)
+        .then(function (res) {
+          if (!res.ok) throw new Error("AniZip HTTP " + res.status);
+          return res.json();
+        })
+        .then(function (data) {
+          if (data && data.titles) {
+            return data.titles.en || data.titles["x-jat"] || data.titles.de || null;
+          }
+          return null;
+        });
     });
 }
 
