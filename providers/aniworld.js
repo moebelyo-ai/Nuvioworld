@@ -286,11 +286,21 @@ function getStreams(tmdbId, mediaType, season, episode) {
       });
       var toResolve = (filtered.length > 0 ? filtered : items).slice(0, 6);
 
-      return Promise.all(toResolve.map(function (it) {
+            return Promise.all(toResolve.map(function (it) {
         return resolvePlayUrl(it.playUrl, it.hoster, it.lang);
       })).then(function (results) {
-        return results.filter(function (s) { return s !== null; });
+        var valid = results.filter(function (s) { return s !== null; });
+        var prio = function (s) {
+          var n = (s.name || "").toLowerCase();
+          if (n.indexOf("gerdub") !== -1) return 1;
+          if (n.indexOf("gersub") !== -1) return 2;
+          if (n.indexOf("engsub") !== -1) return 3;
+          return 4;
+        };
+        valid.sort(function (a, b) { return prio(a) - prio(b); });
+        return valid;
       });
+
     })
     .catch(function (err) {
       console.error("[AniWorld] Error:", err && err.message ? err.message : err);
