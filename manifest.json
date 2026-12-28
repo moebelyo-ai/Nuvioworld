@@ -1,7 +1,7 @@
 {
-  "name": "AniWorld TV",
-  "version": "1.1.0",
-  "description": "Custom Nuvio Repository für AniWorld & BurningSeries",
+  "name": "German Providers TV",
+  "version": "1.2.0",
+  "description": "TV-kompatible deutsche Nuvio-Provider (ohne externe Abhängigkeiten)",
   "scrapers": [
     {
       "id": "aniworld-de",
@@ -14,14 +14,104 @@
       "enabled": true
     },
     {
+      "id": "serienstream-de",
+      "name": "Serienstream (DE)",
+      "description": "Serienstream.to Provider (VOE, Vidoza & mehr, GerDub/GerSub)",
+      "version": "1.0.0",
+      "author": "Custom",
+      "supportedTypes": ["tv", "series"],
+      "filename": "providers/serienstream.js",
+      "enabled": true
+    },
+    {
+      "id": "huhuto-de",
+      "name": "Huhu (DE)",
+      "description": "Huhu.to Provider für Filme & Serien",
+      "version": "1.0.0",
+      "author": "Custom",
+      "supportedTypes": ["movie", "tv", "series"],
+      "filename": "providers/huhuto.js",
+      "enabled": true
+    },
+    {
+      "id": "filmfrei24-de",
+      "name": "FilmFrei24 (DE)",
+      "description": "FilmFrei24.com Provider (Direkte MP4/HLS-Streams)",
+      "version": "1.0.0",
+      "author": "Custom",
+      "supportedTypes": ["movie", "tv", "series"],
+      "filename": "providers/filmfrei24.js",
+      "enabled": true
+    },
+    {
+      "id": "streamcloud-de",
+      "name": "Streamcloud (DE)",
+      "description": "Streamcloud / devideosrc.co Provider (inkl. HDFilme-Backend)",
+      "version": "1.0.0",
+      "author": "Custom",
+      "supportedTypes": ["movie", "tv", "series"],
+      "filename": "providers/streamcloud.js",
+      "enabled": true
+    },
+    {
+      "id": "filmpalast-de",
+      "name": "FilmPalast (DE)",
+      "description": "FilmPalast.to Provider für Filme & Serien",
+      "version": "1.0.0",
+      "author": "Custom",
+      "supportedTypes": ["movie", "tv", "series"],
+      "filename": "providers/filmpalast.js",
+      "enabled": true
+    },
+    {
+      "id": "megakino-de",
+      "name": "Megakino (DE)",
+      "description": "Megakino Provider für Filme & Serien",
+      "version": "1.0.0",
+      "author": "Custom",
+      "supportedTypes": ["movie", "tv", "series"],
+      "filename": "providers/megakino.js",
+      "enabled": true
+    },
+    {
+      "id": "filmo-de",
+      "name": "Filmo (DE)",
+      "description": "Filmo.to Provider für Filme",
+      "version": "1.0.0",
+      "author": "Custom",
+      "supportedTypes": ["movie"],
+      "filename": "providers/filmo.js",
+      "enabled": true
+    },
+    {
+      "id": "movie2k-de",
+      "name": "Movie2k (DE)",
+      "description": "Movie2k.ch Provider für Filme & Serien",
+      "version": "1.0.0",
+      "author": "Custom",
+      "supportedTypes": ["movie", "tv", "series"],
+      "filename": "providers/movie2k.js",
+      "enabled": true
+    },
+    {
+      "id": "kinoking-de",
+      "name": "KinoKing (DE)",
+      "description": "KinoKing.cc Provider für Serien",
+      "version": "1.0.0",
+      "author": "Custom",
+      "supportedTypes": ["tv", "series"],
+      "filename": "providers/kinoking.js",
+      "enabled": true
+    },
+    {
       "id": "burningseries-de",
       "name": "BurningSeries (DE)",
-      "description": "Backup-Provider für burningseries.ac (VOE & Vidoza)",
+      "description": "Deaktiviert (burningseries.ac durch Google reCAPTCHA blockiert)",
       "version": "1.0.0",
       "author": "Custom",
       "supportedTypes": ["tv", "series"],
       "filename": "providers/burningseries.js",
-      "enabled": true
+      "enabled": false
     }
   ]
 }
