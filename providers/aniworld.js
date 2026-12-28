@@ -1,5 +1,5 @@
 // providers/aniworld.js
-// TV-kompatibles Nuvio-Plugin (AniWorld /r?t=..., VOE-Decoder & Auto-Staffel-Mapping für Bleach/Naruto)
+// TV-kompatibles Nuvio-Plugin (AniWorld /r?t=..., VOE-Decoder, Auto-Staffel-Mapping & Dub/Sub-Priorität)
 
 const BASE_URL = "https://aniworld.to";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -87,7 +87,6 @@ function findSlugFromList(title) {
   });
 }
 
-// Rechnet fortlaufende TMDB-Folgennummern (z.B. Bleach S1 E21) auf AniWorld-Staffeln um (S2 E1)
 function findAbsoluteEpisode(slugPath, targetEp, currentSeason, accumulated) {
   if (currentSeason > 25) return Promise.resolve(null);
   var seasonUrl = BASE_URL + slugPath + "/staffel-" + currentSeason;
@@ -120,12 +119,10 @@ function getEpisodeHtml(title, season, episode) {
   return fetch(directUrl, { headers: { "User-Agent": UA } }).then(function (res) {
     if (res.ok) return res.text();
 
-    // Prüfen, ob der Anime unter dem direkten Slug existiert (dann stimmt nur die Staffel-Aufteilung nicht)
     return fetch(BASE_URL + directSlug, { headers: { "User-Agent": UA } }).then(function (baseRes) {
       if (baseRes.ok) {
         return findAbsoluteEpisode(directSlug, parseInt(episode, 10), 1, 0);
       }
-      // Sonst Slug in der A-Z Liste suchen
       return findSlugFromList(title).then(function (slugPath) {
         if (!slugPath) return null;
         var altUrl = BASE_URL + slugPath + "/staffel-" + season + "/episode-" + episode;
@@ -224,11 +221,12 @@ function resolvePlayUrl(playUrl, hosterName, langLabel) {
       var titleMatch = html.match(/<title>([^<]+)<\/title>/i);
       var pageTitle = titleMatch ? titleMatch[1] : "";
       var finalLang = detectLang(pageTitle, langLabel);
+      var prefix = finalLang === "GerDub" ? "1. " : (finalLang === "GerSub" ? "2. " : "3. ");
 
       var voeUrl = extractVoeUrl(html);
       if (voeUrl) {
         return {
-          name: "AniWorld - VOE [" + finalLang + "]",
+          name: prefix + "AniWorld - VOE [" + finalLang + "]",
           title: "VOE [" + finalLang + "]",
           url: voeUrl,
           quality: "HD",
@@ -239,7 +237,7 @@ function resolvePlayUrl(playUrl, hosterName, langLabel) {
       var vidUrl = extractVidozaUrl(html);
       if (vidUrl) {
         return {
-          name: "AniWorld - Vidoza [" + finalLang + "]",
+          name: prefix + "AniWorld - Vidoza [" + finalLang + "]",
           title: "Vidoza [" + finalLang + "]",
           url: vidUrl,
           quality: "HD",
@@ -286,7 +284,7 @@ function getStreams(tmdbId, mediaType, season, episode) {
       });
       var toResolve = (filtered.length > 0 ? filtered : items).slice(0, 6);
 
-            return Promise.all(toResolve.map(function (it) {
+      return Promise.all(toResolve.map(function (it) {
         return resolvePlayUrl(it.playUrl, it.hoster, it.lang);
       })).then(function (results) {
         var valid = results.filter(function (s) { return s !== null; });
@@ -300,7 +298,6 @@ function getStreams(tmdbId, mediaType, season, episode) {
         valid.sort(function (a, b) { return prio(a) - prio(b); });
         return valid;
       });
-
     })
     .catch(function (err) {
       console.error("[AniWorld] Error:", err && err.message ? err.message : err);
