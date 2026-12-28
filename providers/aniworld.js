@@ -1,17 +1,8 @@
 // providers/aniworld.js
-// TV-kompatibles Nuvio-Plugin (AniWorld /r?t=... + aktueller VOE-Decoder)
+// TV-kompatibles Nuvio-Plugin (AniWorld /r?t=..., VOE-Decoder & Auto-Staffel-Mapping für Bleach/Naruto)
 
 const BASE_URL = "https://aniworld.to";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
-
-function debugEntry(msg) {
-  return [{
-    name: "DEBUG: " + String(msg).replace(/\s+/g, " ").slice(0, 220),
-    title: String(msg),
-    url: "https://example.com/debug.m3u8",
-    quality: "INFO"
-  }];
-}
 
 function b64Decode(str) {
   if (typeof atob === "function") return atob(str);
@@ -96,30 +87,67 @@ function findSlugFromList(title) {
   });
 }
 
+// Rechnet fortlaufende TMDB-Folgennummern (z.B. Bleach S1 E21) auf AniWorld-Staffeln um (S2 E1)
+function findAbsoluteEpisode(slugPath, targetEp, currentSeason, accumulated) {
+  if (currentSeason > 25) return Promise.resolve(null);
+  var seasonUrl = BASE_URL + slugPath + "/staffel-" + currentSeason;
+
+  return fetch(seasonUrl, { headers: { "User-Agent": UA } }).then(function (res) {
+    if (!res.ok) return null;
+    return res.text().then(function (html) {
+      var regex = new RegExp("staffel-" + currentSeason + "\\/episode-(\\d+)", "gi");
+      var maxEp = 0;
+      var match;
+      while ((match = regex.exec(html)) !== null) {
+        var n = parseInt(match[1], 10);
+        if (n > maxEp) maxEp = n;
+      }
+      if (maxEp === 0) return null;
+
+      if (targetEp <= accumulated + maxEp) {
+        var localEp = targetEp - accumulated;
+        return fetchText(BASE_URL + slugPath + "/staffel-" + currentSeason + "/episode-" + localEp);
+      }
+      return findAbsoluteEpisode(slugPath, targetEp, currentSeason + 1, accumulated + maxEp);
+    });
+  });
+}
+
 function getEpisodeHtml(title, season, episode) {
-  var directUrl = BASE_URL + "/anime/stream/" + slugify(title) + "/staffel-" + season + "/episode-" + episode;
+  var directSlug = "/anime/stream/" + slugify(title);
+  var directUrl = BASE_URL + directSlug + "/staffel-" + season + "/episode-" + episode;
+
   return fetch(directUrl, { headers: { "User-Agent": UA } }).then(function (res) {
     if (res.ok) return res.text();
-    return findSlugFromList(title).then(function (slugPath) {
-      if (!slugPath) throw new Error("Kein Slug fuer: " + title);
-      return fetchText(BASE_URL + slugPath + "/staffel-" + season + "/episode-" + episode);
+
+    // Prüfen, ob der Anime unter dem direkten Slug existiert (dann stimmt nur die Staffel-Aufteilung nicht)
+    return fetch(BASE_URL + directSlug, { headers: { "User-Agent": UA } }).then(function (baseRes) {
+      if (baseRes.ok) {
+        return findAbsoluteEpisode(directSlug, parseInt(episode, 10), 1, 0);
+      }
+      // Sonst Slug in der A-Z Liste suchen
+      return findSlugFromList(title).then(function (slugPath) {
+        if (!slugPath) return null;
+        var altUrl = BASE_URL + slugPath + "/staffel-" + season + "/episode-" + episode;
+        return fetch(altUrl, { headers: { "User-Agent": UA } }).then(function (altRes) {
+          if (altRes.ok) return altRes.text();
+          return findAbsoluteEpisode(slugPath, parseInt(episode, 10), 1, 0);
+        });
+      });
     });
   });
 }
 
 function decodeVoePayload(encoded) {
   try {
-    // 1. ROT13
     var s = encoded.replace(/[a-zA-Z]/g, function (c) {
       var base = c <= "Z" ? 65 : 97;
       return String.fromCharCode(((c.charCodeAt(0) - base + 13) % 26) + base);
     });
-    // 2. Platzhalter entfernen
     var junk = ["@$", "^^", "~@", "%?", "*~", "!!", "#&"];
     for (var i = 0; i < junk.length; i++) {
       s = s.split(junk[i]).join("");
     }
-    // 3. Base64 -> Shift -3 -> Reverse -> Base64
     s = b64Decode(s);
     var shifted = "";
     for (var j = 0; j < s.length; j++) {
@@ -134,7 +162,6 @@ function decodeVoePayload(encoded) {
 }
 
 function extractVoeUrl(html) {
-  // Neues VOE-Format: <script type="application/json">["..."]</script>
   var jsonScripts = html.match(/<script[^>]*type=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/gi) || [];
   for (var i = 0; i < jsonScripts.length; i++) {
     var inner = jsonScripts[i].replace(/<script[^>]*>|<\/script>/gi, "").trim();
@@ -147,7 +174,6 @@ function extractVoeUrl(html) {
     } catch (e) {}
   }
 
-  // Klassisches VOE-Format als Fallback
   var hlsMatch = html.match(/['"]hls['"]\s*:\s*['"]([^'"]+)['"]/i) ||
                  html.match(/(https?:\/\/[^\s'"]+\.m3u8[^\s'"]*)/i);
   if (hlsMatch && hlsMatch[1]) {
